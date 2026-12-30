@@ -72,10 +72,34 @@ jobs:
           unset DB_URL
 
       - name: Enable pg_cron in the disposable CI database
-        run: supabase db query --file supabase/optional/enable_pg_cron.sql
+        run: |
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/optional/enable_pg_cron.sql
+          unset DB_URL
 
       - name: Apply optional retention schedule in the disposable CI database
-        run: supabase db query --file supabase/optional/20261228041000_report_retention.sql
+        run: |
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/optional/20261228041000_report_retention.sql
+          unset DB_URL
 
       - name: Verify exactly one active retention job
-        run: supabase db query --file supabase/optional/verify_retention_job.sql
+        run: |
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/optional/verify_retention_job.sql
+          unset DB_URL
