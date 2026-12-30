@@ -1,0 +1,105 @@
+name: RoadWatch database security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roadwatch-database-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  database-security:
+    name: PostgreSQL 17 migration and security tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Supabase CLI
+        uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
+        with:
+          version: 3.8.0
+
+      - name: Verify Docker runtime is available
+        run: docker version
+
+      - name: Start disposable local Supabase stack
+        run: supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Replay core migrations into the disposable local database
+        run: supabase db reset --no-seed
+
+      - name: Verify PostgreSQL major version
+        run: |
+          supabase db query "DO \$check\$ BEGIN
+            IF current_setting('server_version_num')::integer / 10000 <> 17 THEN
+              RAISE EXCEPTION 'Expected PostgreSQL 17, found %', current_setting('server_version');
+            END IF;
+          END \$check\$;"
+
+      - name: Run pgTAP security and behavior tests
+        run: supabase test db --jobs 1
+
+      - name: Install PostgreSQL client for independent sessions
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Run concurrent report-rate-limit test
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # Supabase status env output also contains local signing/API secrets.
+          # Stream it through awk and retain only DB_URL; never echo the full output.
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          ROADWATCH_TEST_DATABASE_URL="$DB_URL" bash scripts/test-report-rate-limit-concurrency.sh
+          unset DB_URL
+
+      - name: Enable pg_cron in the disposable CI database
+        run: |
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/optional/enable_pg_cron.sql
+          unset DB_URL
+
+      - name: Apply optional retention schedule in the disposable CI database
+        run: |
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/optional/20261228041000_report_retention.sql
+          unset DB_URL
+
+      - name: Verify exactly one active retention job
+        run: |
+          DB_URL="$(supabase status -o env | awk -F= '$1 == "DB_URL" { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }')"
+          if [[ -z "$DB_URL" ]]; then
+            echo "Could not resolve local DB_URL from supabase status -o env." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DB_URL"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/optional/verify_retention_job.sql
+          unset DB_URL
