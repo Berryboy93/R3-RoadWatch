@@ -1428,7 +1428,7 @@ if (typeof module !== 'undefined') module.exports = RWE;
 
   /* ---------- Persistence (settings only) ---------- */
   const isReport = r => r && typeof r === 'object' && TYPES[r.type] && Number.isFinite(r.lat) && Number.isFinite(r.lon) && Number.isFinite(r.createdAt) && typeof r.id === 'string';
-  const isExpired = r => { const ttl = E.CFG.ttlMs[r.type]; return ttl != null && Date.now() - r.createdAt >= ttl; };
+  const isExpired = r => { const ttl = r.ttlMs !== undefined ? r.ttlMs : (E.CFG.ttlMs[r.type] ?? null); return ttl != null && Date.now() - r.createdAt >= ttl; };
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
@@ -1767,6 +1767,10 @@ if (typeof module !== 'undefined') module.exports = RWE;
     el.form.reset();
     const moving = state.view.speed != null && state.view.speed >= E.CFG.motionLockoutMps;
     el.sheet.dataset.mode = moving ? 'quick' : 'full';
+    const cam = el.form.querySelector('input[name="category"][value="camera"]');
+    cam.disabled = mode() === 'live';
+    cam.closest('.choice').style.display = cam.disabled ? 'none' : '';
+    if (cam.disabled && cam.checked) el.form.querySelector('input[name="category"][value="police"]').checked = true;
     el.sheet.showModal();
   }
 
@@ -1790,6 +1794,7 @@ if (typeof module !== 'undefined') module.exports = RWE;
       return;
     }
 
+    if (type === 'camera') { toast('Camera locations cannot be submitted here yet.'); return; }
     if (!sb) { toast('Community reports are not available on this page.'); return; }
     try {
       const { data: sess } = await sb.auth.getSession();
