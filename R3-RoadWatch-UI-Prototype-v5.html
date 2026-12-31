@@ -1794,19 +1794,32 @@ if (typeof module !== 'undefined') module.exports = RWE;
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:1000';
     (el.sheet.open ? el.sheet : document.body).appendChild(host);
-    let id;
+    let id, timer;
     try {
       return await new Promise((resolve, reject) => {
-        const fail = () => { reject(new Error('The human check failed. Try again.')); return true; };
+        const fail = code => { console.warn('Turnstile failed:', code ?? 'timeout, no code'); reject(new Error('The human check failed. Try again.')); return true; };
+        timer = setTimeout(fail, 30000);
         id = window.turnstile.render(host, {
           sitekey: TURNSTILE_SITE_KEY, action: 'anon_signin', appearance: 'interaction-only',
           callback: resolve, 'error-callback': fail, 'timeout-callback': fail
         });
       });
     } finally {
+      clearTimeout(timer);
       if (id !== undefined) window.turnstile.remove(id);
       host.remove();
     }
+  }
+
+  let signingIn = null;
+  function ensureSession() {
+    signingIn = signingIn || (async () => {
+      const { data: sess } = await sb.auth.getSession();
+      if (sess && sess.session) return;
+      const { error } = await sb.auth.signInAnonymously({ options: { captchaToken: await captchaToken() } });
+      if (error) throw error;
+    })().finally(() => { signingIn = null; });
+    return signingIn;
   }
 
   async function addReport(data) {
@@ -1832,11 +1845,7 @@ if (typeof module !== 'undefined') module.exports = RWE;
     if (type === 'camera') { toast('Camera locations cannot be submitted here yet.'); return; }
     if (!sb) { toast('Community reports are not available on this page.'); return; }
     try {
-      const { data: sess } = await sb.auth.getSession();
-      if (!sess || !sess.session) {
-        const { error: authErr } = await sb.auth.signInAnonymously({ options: { captchaToken: await captchaToken() } });
-        if (authErr) throw authErr;
-      }
+      await ensureSession();
       // Location goes as EWKT; the table's trigger sets created_at and expires_at.
       const { error } = await sb.from('reports').insert({
         category: type, direction, note: note || null,
