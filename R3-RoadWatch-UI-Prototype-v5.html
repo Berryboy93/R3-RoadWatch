@@ -1590,7 +1590,7 @@ if (typeof module !== 'undefined') module.exports = RWE;
       ? 'Simulated drive on a fictional route with sample reports. Positions are not real.'
       : (tracking()
         ? 'Live GPS from this device. Alerts come only from community reports nearby, fetched from the server. Speed limit data is not available.'
-        : 'Live GPS uses this device location and needs a secure page. Alerts come only from reports you add. Speed limit data is not available.');
+        : 'Live GPS uses this device location and needs a secure page. Alerts come from community reports nearby, fetched from the server. Speed limit data is not available.');
     el.msg.hidden = !state.errorMsg; el.msg.textContent = state.errorMsg;
 
     el.toggle.textContent = tracking() ? (md === 'demo' ? 'Stop demo drive' : 'Stop live GPS') : (md === 'demo' ? 'Start demo drive' : 'Start live GPS');
@@ -1712,7 +1712,7 @@ if (typeof module !== 'undefined') module.exports = RWE;
     });
     const none = items.length === 0;
     el.empty.hidden = !none;
-    el.empty.textContent = state.filter === 'all' && mode() === 'live' ? 'No community reports nearby. Reports you send are visible to anyone nearby until they expire.' : 'No reports in this category.';
+    el.empty.textContent = mode() === 'live' && !state.view.pos ? 'Waiting for your location. Community reports nearby appear once there is a position.' : state.filter === 'all' && mode() === 'live' ? 'No community reports nearby. Reports you send are visible to anyone nearby until they expire.' : 'No reports in this category.';
     el.reportsSub.textContent = mode() === 'demo' ? 'Sample reports on a fictional route. Distances, ages and expiry update live.' : 'Community reports near your position. Distances, ages and expiry update live.';
   }
 
