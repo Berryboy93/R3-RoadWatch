@@ -1774,6 +1774,41 @@ if (typeof module !== 'undefined') module.exports = RWE;
     el.sheet.showModal();
   }
 
+  /* ---------- Turnstile (Supabase Auth verifies the token) ---------- */
+  const TURNSTILE_SITE_KEY = '0x4AAAAAAHKooEx_NGf5q3UW';  // public site key
+  let turnstileLoad = null;
+  function loadTurnstile() {
+    if (window.turnstile) return Promise.resolve();
+    turnstileLoad = turnstileLoad || new Promise((resolve, reject) => {
+      const tag = document.createElement('script');
+      tag.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      tag.onload = () => resolve();
+      tag.onerror = () => { tag.remove(); turnstileLoad = null; reject(new Error('Could not load the human check.')); };
+      document.head.appendChild(tag);
+    });
+    return turnstileLoad;
+  }
+
+  async function captchaToken() {
+    await loadTurnstile();
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:1000';
+    (el.sheet.open ? el.sheet : document.body).appendChild(host);
+    let id;
+    try {
+      return await new Promise((resolve, reject) => {
+        const fail = () => { reject(new Error('The human check failed. Try again.')); return true; };
+        id = window.turnstile.render(host, {
+          sitekey: TURNSTILE_SITE_KEY, action: 'anon_signin', appearance: 'interaction-only',
+          callback: resolve, 'error-callback': fail, 'timeout-callback': fail
+        });
+      });
+    } finally {
+      if (id !== undefined) window.turnstile.remove(id);
+      host.remove();
+    }
+  }
+
   async function addReport(data) {
     const v = state.view;
     if (!v.pos) { toast('Waiting for a position. Try again in a moment.'); return; }
@@ -1799,7 +1834,7 @@ if (typeof module !== 'undefined') module.exports = RWE;
     try {
       const { data: sess } = await sb.auth.getSession();
       if (!sess || !sess.session) {
-        const { error: authErr } = await sb.auth.signInAnonymously();
+        const { error: authErr } = await sb.auth.signInAnonymously({ options: { captchaToken: await captchaToken() } });
         if (authErr) throw authErr;
       }
       // Location goes as EWKT; the table's trigger sets created_at and expires_at.
